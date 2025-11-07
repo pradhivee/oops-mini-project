@@ -1,0 +1,297 @@
+DBConnection.java
+
+ Path: src/database/DBConnection.java
+
+package database;
+import java.sql.*;
+
+public class DBConnection {
+    private static Connection conn;
+
+    public static Connection getConnection() {
+        try {
+            if (conn == null || conn.isClosed()) {
+                Class.forName("com.mysql.cj.jdbc.Driver");
+                conn = DriverManager.getConnection(
+                    "jdbc:mysql://localhost:3306/VehicleFuelTrackingSystem",
+                    "root",
+                    "your_password" // replace with your MySQL password
+                );
+                System.out.println(" Database Connected Successfully");
+            }
+        } catch (Exception e) {
+            System.out.println(" Database Connection Failed: " + e.getMessage());
+        }
+        return conn;
+    }
+}
+
+Vehicle.java
+package model;
+
+public class Vehicle {
+    private int vehicleId;
+    private String vehicleNumber;
+    private String vehicleType;
+    private String ownerName;
+
+    public Vehicle(int id, String num, String type, String owner) {
+        this.vehicleId = id;
+        this.vehicleNumber = num;
+        this.vehicleType = type;
+        this.ownerName = owner;
+    }
+
+    public int getVehicleId() { return vehicleId; }
+    public String getVehicleNumber() { return vehicleNumber; }
+    public String getVehicleType() { return vehicleType; }
+    public String getOwnerName() { return ownerName; }
+
+    @Override
+    public String toString() {
+        return vehicleNumber + " (" + vehicleType + ")";
+    }
+}
+
+FuelRecord.java
+package model;
+
+import java.util.Date;
+
+public class FuelRecord {
+    private int recordId;
+    private int vehicleId;
+    private Date date;
+    private String fuelType;
+    private double liters;
+    private double cost;
+
+    public FuelRecord(int recordId, int vehicleId, Date date, String fuelType, double liters, double cost) {
+        this.recordId = recordId;
+        this.vehicleId = vehicleId;
+        this.date = date;
+        this.fuelType = fuelType;
+        this.liters = liters;
+        this.cost = cost;
+    }
+
+    public int getVehicleId() { return vehicleId; }
+    public String getFuelType() { return fuelType; }
+    public double getLiters() { return liters; }
+    public double getCost() { return cost; }
+}
+
+3️ DAO (Database Access Layer)
+
+package database;
+import model.FuelRecord;
+import java.sql.*;
+import java.util.*;
+
+public class FuelDAO {
+    public static boolean insertFuelRecord(FuelRecord record) {
+        try {
+            Connection conn = DBConnection.getConnection();
+            PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO FuelRecord (vehicle_id, date, fuel_type, liters, cost) VALUES (?, ?, ?, ?, ?)"
+            );
+            ps.setInt(1, record.getVehicleId());
+            ps.setDate(2, new java.sql.Date(record.getDate().getTime()));
+            ps.setString(3, record.getFuelType());
+            ps.setDouble(4, record.getLiters());
+            ps.setDouble(5, record.getCost());
+            ps.executeUpdate();
+            return true;
+        } catch (Exception e) {
+            System.out.println(" Insert Error: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public static List<FuelRecord> getAllRecords() {
+        List<FuelRecord> list = new ArrayList<>();
+        try {
+            Connection conn = DBConnection.getConnection();
+            Statement st = conn.createStatement();
+            ResultSet rs = st.executeQuery("SELECT * FROM FuelRecord");
+            while (rs.next()) {
+                list.add(new FuelRecord(
+                    rs.getInt("record_id"),
+                    rs.getInt("vehicle_id"),
+                    rs.getDate("date"),
+                    rs.getString("fuel_type"),
+                    rs.getDouble("liters"),
+                    rs.getDouble("cost")
+                ));
+            }
+        } catch (Exception e) {
+            System.out.println(" Fetch Error: " + e.getMessage());
+        }
+        return list;
+    }
+}
+
+Server (Socket Communication)
+
+package server;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import database.FuelDAO;
+import model.FuelRecord;
+
+public class FuelTrackingServer {
+    public static void main(String[] args) {
+        try (ServerSocket server = new ServerSocket(5738)) {
+            System.out.println(" Server started on port 5738...");
+            while (true) {
+                Socket client = server.accept();
+                System.out.println(" Client connected: " + client.getInetAddress());
+                new ClientHandler(client).start();
+            }
+        } catch (Exception e) {
+            System.out.println(" Server Error: " + e.getMessage());
+        }
+    }
+}
+
+class ClientHandler extends Thread {
+    private Socket socket;
+
+    ClientHandler(Socket socket) {
+        this.socket = socket;
+    }
+
+    public void run() {
+        try (ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
+             ObjectInputStream in = new ObjectInputStream(socket.getInputStream())) {
+
+            String command = (String) in.readObject();
+            if ("GET_RECORDS".equals(command)) {
+                List<FuelRecord> records = FuelDAO.getAllRecords();
+                out.writeObject(records);
+            }
+
+        } catch (Exception e) {
+            System.out.println(" Client Handler Error: " + e.getMessage());
+        }
+    }
+}
+
+Client (Connects to Server)
+
+Path: src/client/FuelTrackingClient.java
+
+package client;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import model.FuelRecord;
+
+public class FuelTrackingClient {
+    public static void main(String[] args) {
+        try (Socket socket = new Socket("localhost", 5738);
+             ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
+             ObjectInputStream in = new ObjectInputStream(socket.getInputStream())) {
+
+            out.writeObject("GET_RECORDS");
+            List<FuelRecord> records = (List<FuelRecord>) in.readObject();
+
+            System.out.println(" FUEL RECORDS:");
+            for (FuelRecord r : records) {
+                System.out.println(r.getVehicleId() + " | " + r.getFuelType() + " | " + r.getLiters() + " L | Rs." + r.getCost());
+            }
+
+        } catch (Exception e) {
+            System.out.println(" Client Error: " + e.getMessage());
+        }
+    }
+}
+
+Simple Swing UI (Optional Basic Example)
+
+ Path: src/ui/FuelTrackingUI.java
+
+package ui;
+import javax.swing.*;
+import java.awt.*;
+import client.FuelTrackingClient;
+
+public class FuelTrackingUI {
+    public static void main(String[] args) {
+        JFrame frame = new JFrame(" Vehicle Fuel Tracking System");
+        frame.setSize(400, 200);
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+
+        JLabel label = new JLabel("Welcome to Vehicle Fuel Tracking System", SwingConstants.CENTER);
+        JButton btn = new JButton("Fetch Fuel Records");
+
+        btn.addActionListener(e -> {
+            FuelTrackingClient.main(null);
+        });
+
+        frame.add(label, BorderLayout.CENTER);
+        frame.add(btn, BorderLayout.SOUTH);
+        frame.setVisible(true);
+    }
+}
+
+-- 🔹 Step 1: Drop database if it already exists
+DROP DATABASE IF EXISTS VehicleFuelTrackingSystem;
+
+-- 🔹 Step 2: Create new database
+CREATE DATABASE VehicleFuelTrackingSystem;
+
+-- 🔹 Step 3: Use the created database
+USE VehicleFuelTrackingSystem;
+
+-- 🔹 Step 4: Create User table (for login)
+CREATE TABLE User (
+    user_id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password VARCHAR(100) NOT NULL,
+    role VARCHAR(20) DEFAULT 'User'
+);
+
+-- 🔹 Step 5: Create Vehicle table
+CREATE TABLE Vehicle (
+    vehicle_id INT AUTO_INCREMENT PRIMARY KEY,
+    vehicle_number VARCHAR(20) NOT NULL UNIQUE,
+    vehicle_type VARCHAR(30),
+    owner_name VARCHAR(100)
+);
+
+-- 🔹 Step 6: Create FuelRecord table
+CREATE TABLE FuelRecord (
+    record_id INT AUTO_INCREMENT PRIMARY KEY,
+    vehicle_id INT,
+    date DATE NOT NULL,
+    fuel_type VARCHAR(20),
+    liters DECIMAL(10,2),
+    cost DECIMAL(10,2),
+    FOREIGN KEY (vehicle_id) REFERENCES Vehicle(vehicle_id)
+);
+
+-- 🔹 Step 7: Insert sample data into User table
+INSERT INTO User (username, password, role) VALUES
+('admin', 'admin123', 'Admin'),
+('driver1', 'driver123', 'User'),
+('manager', 'manager123', 'User');
+
+-- 🔹 Step 8: Insert sample data into Vehicle table
+INSERT INTO Vehicle (vehicle_number, vehicle_type, owner_name) VALUES
+('TN10AB1234', 'Truck', 'Ramesh'),
+('TN09XY5678', 'Car', 'Suresh'),
+('TN11LM4321', 'Bike', 'Kumar');
+
+-- 🔹 Step 9: Insert sample data into FuelRecord table
+INSERT INTO FuelRecord (vehicle_id, date, fuel_type, liters, cost) VALUES
+(1, '2025-11-05', 'Diesel', 45.5, 4000.00),
+(2, '2025-11-06', 'Petrol', 20.0, 2200.00),
+(3, '2025-11-06', 'Petrol', 10.0, 1000.00);
+
+-- 🔹 Step 10: Select queries to verify data
+SELECT * FROM User;
+SELECT * FROM Vehicle;
+SELECT * FROM FuelRecord;
+
